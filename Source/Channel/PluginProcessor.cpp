@@ -1,7 +1,9 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "ConsoleDSP.h"
 
-#include <memory>\n#include <type_traits>\n#include <cmath>
+#include <memory>
+#include <type_traits>
+#include <cmath>
 
 class SSL9000ChannelProcessor final : public juce::AudioProcessor {
 public:
@@ -21,7 +23,7 @@ public:
 
     const juce::String getName() const override { return "SSL9000 Channel"; }
     void prepareToPlay(double sampleRate, int maximumBlockSize) override {
-        saturation.prepare(sampleRate);
+        saturation.prepare(sampleRate * 2.0);
         oversamplerFloat.initProcessing(static_cast<size_t>(juce::jmax(1, maximumBlockSize)));
         oversamplerDouble.initProcessing(static_cast<size_t>(juce::jmax(1, maximumBlockSize)));
         oversamplerFloat.reset();
@@ -120,7 +122,10 @@ public:
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
 
-    // Fixed 2x FIR oversampling; separate preallocated pipelines preserve sample type.\n    juce::dsp::Oversampling<float> oversamplerFloat { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true };\n    juce::dsp::Oversampling<double> oversamplerDouble { 2, 1, juce::dsp::Oversampling<double>::filterHalfBandFIREquiripple, true, true };\n    ssl9000::DynamicSaturation saturation;
+    // Fixed 2x FIR oversampling; separate preallocated pipelines preserve sample type.
+    juce::dsp::Oversampling<float> oversamplerFloat { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true };
+    juce::dsp::Oversampling<double> oversamplerDouble { 2, 1, juce::dsp::Oversampling<double>::filterHalfBandFIREquiripple, true, true };
+    ssl9000::DynamicSaturation saturation;
     juce::AudioProcessorValueTreeState state;
 };
 
