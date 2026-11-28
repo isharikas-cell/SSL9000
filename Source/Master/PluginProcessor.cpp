@@ -1,7 +1,9 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "ConsoleDSP.h"
 
-#include <memory>\n#include <type_traits>\n#include <cmath>
+#include <memory>
+#include <type_traits>
+#include <cmath>
 
 class SSL9000MasterProcessor final : public juce::AudioProcessor {
 public:
@@ -21,7 +23,7 @@ public:
 
     const juce::String getName() const override { return "SSL9000 Master"; }
     void prepareToPlay(double sampleRate, int maximumBlockSize) override {
-        saturation.prepare(sampleRate);
+        saturation.prepare(sampleRate * 2.0);
         oversamplerFloat.initProcessing(static_cast<size_t>(juce::jmax(1, maximumBlockSize)));
         oversamplerDouble.initProcessing(static_cast<size_t>(juce::jmax(1, maximumBlockSize)));
         oversamplerFloat.reset();
@@ -47,10 +49,19 @@ public:
 
     template <typename SampleType>
     void processAudio(juce::AudioBuffer<SampleType>& b) noexcept {
-        saturation.process(b,
-            static_cast<double>(state.getRawParameterValue("drive")->load()),
-            static_cast<double>(state.getRawParameterValue("width")->load()),
-            -30.0);
+        const auto drive = static_cast<double>(state.getRawParameterValue("drive")->load());
+        const auto width = static_cast<double>(state.getRawParameterValue("width")->load());
+        juce::dsp::AudioBlock<SampleType> block(b);
+        juce::dsp::AudioBlock<const SampleType> input(block);
+        if constexpr (std::is_same_v<SampleType, float>) {
+            auto upsampled = oversamplerFloat.processSamplesUp(input);
+            saturation.process(upsampled, drive, width, -30.0);
+            oversamplerFloat.processSamplesDown(block);
+        } else {
+            auto upsampled = oversamplerDouble.processSamplesUp(input);
+            saturation.process(upsampled, drive, width, -30.0);
+            oversamplerDouble.processSamplesDown(block);
+        }
     }
 
     class Editor final : public juce::AudioProcessorEditor {
@@ -111,7 +122,10 @@ public:
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
 
-    // Fixed 2x FIR oversampling; separate preallocated pipelines preserve sample type.\n    juce::dsp::Oversampling<float> oversamplerFloat { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true };\n    juce::dsp::Oversampling<double> oversamplerDouble { 2, 1, juce::dsp::Oversampling<double>::filterHalfBandFIREquiripple, true, true };\n    ssl9000::DynamicSaturation saturation;
+    // Fixed 2x FIR oversampling; separate preallocated pipelines preserve sample type.
+    juce::dsp::Oversampling<float> oversamplerFloat { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true };
+    juce::dsp::Oversampling<double> oversamplerDouble { 2, 1, juce::dsp::Oversampling<double>::filterHalfBandFIREquiripple, true, true };
+    ssl9000::DynamicSaturation saturation;
     juce::AudioProcessorValueTreeState state;
 };
 
