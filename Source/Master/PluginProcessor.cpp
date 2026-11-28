@@ -1,7 +1,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "ConsoleDSP.h"
 
-#include <memory>
+#include <memory>\n#include <type_traits>\n#include <cmath>
 
 class SSL9000MasterProcessor final : public juce::AudioProcessor {
 public:
@@ -20,8 +20,15 @@ public:
     }
 
     const juce::String getName() const override { return "SSL9000 Master"; }
-    void prepareToPlay(double sampleRate, int) override { saturation.prepare(sampleRate); }
-    void releaseResources() override {}
+    void prepareToPlay(double sampleRate, int maximumBlockSize) override {
+        saturation.prepare(sampleRate);
+        oversamplerFloat.initProcessing(static_cast<size_t>(juce::jmax(1, maximumBlockSize)));
+        oversamplerDouble.initProcessing(static_cast<size_t>(juce::jmax(1, maximumBlockSize)));
+        oversamplerFloat.reset();
+        oversamplerDouble.reset();
+        setLatencySamples(static_cast<int>(std::ceil(oversamplerFloat.getLatencyInSamples())));
+    }
+    void releaseResources() override { oversamplerFloat.reset(); oversamplerDouble.reset(); }
 
     bool isBusesLayoutSupported(const BusesLayout& l) const override {
         return l.getMainInputChannelSet() == juce::AudioChannelSet::stereo()
@@ -104,7 +111,7 @@ public:
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
 
-    ssl9000::DynamicSaturation saturation;
+    // Fixed 2x FIR oversampling; separate preallocated pipelines preserve sample type.\n    juce::dsp::Oversampling<float> oversamplerFloat { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true };\n    juce::dsp::Oversampling<double> oversamplerDouble { 2, 1, juce::dsp::Oversampling<double>::filterHalfBandFIREquiripple, true, true };\n    ssl9000::DynamicSaturation saturation;
     juce::AudioProcessorValueTreeState state;
 };
 
