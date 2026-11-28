@@ -122,7 +122,7 @@ public:
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
 
-    // Fixed 2x FIR oversampling; separate preallocated pipelines preserve sample type.
+    // Fixed 2x FIR oversampling; separate preallocated pipelines preserve sample type (float/double).
     juce::dsp::Oversampling<float> oversamplerFloat { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true };
     juce::dsp::Oversampling<double> oversamplerDouble { 2, 1, juce::dsp::Oversampling<double>::filterHalfBandFIREquiripple, true, true };
     ssl9000::DynamicSaturation saturation;
