@@ -18,19 +18,28 @@ public:
             "drive", "Saturation", juce::NormalisableRange<float>(0.0f, 18.0f, 0.01f), 0.0f));
         p.add(std::make_unique<juce::AudioParameterFloat>(
             "width", "Stereo Width", juce::NormalisableRange<float>(0.0f, 2.0f, 0.001f), 1.0f));
+        p.add(std::make_unique<juce::AudioParameterChoice>(
+            "oversampling", "Oversampling", juce::StringArray { "Off", "2x", "4x" }, 1));
         return p;
     }
 
     const juce::String getName() const override { return "SSL9000 Channel"; }
     void prepareToPlay(double sampleRate, int maximumBlockSize) override {
-        saturation.prepare(sampleRate * 2.0);
+        hostSampleRate = sampleRate;
         oversamplerFloat.initProcessing(static_cast<size_t>(juce::jmax(1, maximumBlockSize)));
         oversamplerDouble.initProcessing(static_cast<size_t>(juce::jmax(1, maximumBlockSize)));
-        oversamplerFloat.reset();
-        oversamplerDouble.reset();
+        oversamplerFloat4x.initProcessing(static_cast<size_t>(juce::jmax(1, maximumBlockSize)));
+        oversamplerDouble4x.initProcessing(static_cast<size_t>(juce::jmax(1, maximumBlockSize)));
+        oversamplerFloat.reset(); oversamplerDouble.reset();
+        oversamplerFloat4x.reset(); oversamplerDouble4x.reset();
+        currentOversampling = 1;
+        saturation.prepare(sampleRate * 2.0);
         setLatencySamples(static_cast<int>(std::ceil(oversamplerFloat.getLatencyInSamples())));
     }
-    void releaseResources() override { oversamplerFloat.reset(); oversamplerDouble.reset(); }
+    void releaseResources() override {
+        oversamplerFloat.reset(); oversamplerDouble.reset();
+        oversamplerFloat4x.reset(); oversamplerDouble4x.reset();
+    }
 
     bool isBusesLayoutSupported(const BusesLayout& l) const override {
         return l.getMainInputChannelSet() == juce::AudioChannelSet::stereo()
@@ -51,16 +60,43 @@ public:
     void processAudio(juce::AudioBuffer<SampleType>& b) noexcept {
         const auto drive = static_cast<double>(state.getRawParameterValue("drive")->load());
         const auto width = static_cast<double>(state.getRawParameterValue("width")->load());
+        const int mode = juce::jlimit(0, 2, static_cast<int>(state.getRawParameterValue("oversampling")->load()));
+        if (mode != currentOversampling) {
+            const double factor = mode == 0 ? 1.0 : (mode == 1 ? 2.0 : 4.0);
+            saturation.setSampleRate(hostSampleRate * factor);
+            const double latency = mode == 0 ? 0.0 : (mode == 1
+                ? oversamplerFloat.getLatencyInSamples() : oversamplerFloat4x.getLatencyInSamples());
+            setLatencySamples(static_cast<int>(std::ceil(latency)));
+            if (mode == 1) { oversamplerFloat.reset(); oversamplerDouble.reset(); }
+            if (mode == 2) { oversamplerFloat4x.reset(); oversamplerDouble4x.reset(); }
+            currentOversampling = mode;
+        }
         juce::dsp::AudioBlock<SampleType> block(b);
+        if (mode == 0) {
+            saturation.process(block, drive, width);
+            return;
+        }
         juce::dsp::AudioBlock<const SampleType> input(block);
         if constexpr (std::is_same_v<SampleType, float>) {
-            auto upsampled = oversamplerFloat.processSamplesUp(input);
-            saturation.process(upsampled, drive, width);
-            oversamplerFloat.processSamplesDown(block);
+            if (mode == 1) {
+                auto upsampled = oversamplerFloat.processSamplesUp(input);
+                saturation.process(upsampled, drive, width);
+                oversamplerFloat.processSamplesDown(block);
+            } else {
+                auto upsampled = oversamplerFloat4x.processSamplesUp(input);
+                saturation.process(upsampled, drive, width);
+                oversamplerFloat4x.processSamplesDown(block);
+            }
         } else {
-            auto upsampled = oversamplerDouble.processSamplesUp(input);
-            saturation.process(upsampled, drive, width);
-            oversamplerDouble.processSamplesDown(block);
+            if (mode == 1) {
+                auto upsampled = oversamplerDouble.processSamplesUp(input);
+                saturation.process(upsampled, drive, width);
+                oversamplerDouble.processSamplesDown(block);
+            } else {
+                auto upsampled = oversamplerDouble4x.processSamplesUp(input);
+                saturation.process(upsampled, drive, width);
+                oversamplerDouble4x.processSamplesDown(block);
+            }
         }
     }
 
@@ -73,6 +109,11 @@ public:
             addAndMakeVisible(title);
             addControl(drive, driveAttachment, "drive");
             addControl(width, widthAttachment, "width");
+            oversampling.addItemList({ "Off", "2x", "4x" }, 1);
+            oversampling.setSelectedId(2, juce::dontSendNotification);
+            addAndMakeVisible(oversampling);
+            oversamplingAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+                processor.state, "oversampling", oversampling);
         }
         void paint(juce::Graphics& g) override {
             g.fillAll(juce::Colour(0xff20242a));
@@ -84,6 +125,7 @@ public:
             title.setBounds(20, 14, 320, 32);
             drive.setBounds(65, 66, 100, 68);
             width.setBounds(195, 66, 100, 68);
+            oversampling.setBounds(125, 140, 110, 24);
         }
     private:
         void addControl(juce::Slider& s,
@@ -97,7 +139,9 @@ public:
         SSL9000ChannelProcessor& processor;
         juce::Label title;
         juce::Slider drive, width;
+        juce::ComboBox oversampling;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> driveAttachment, widthAttachment;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> oversamplingAttachment;
     };
 
     juce::AudioProcessorEditor* createEditor() override { return new Editor(*this); }
@@ -122,9 +166,13 @@ public:
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
 
-    // Fixed 2x FIR oversampling; separate preallocated pipelines preserve sample type (float/double).
+    // Preallocated FIR pipelines for Off, 2x and 4x modes.
     juce::dsp::Oversampling<float> oversamplerFloat { 2, 1, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true };
     juce::dsp::Oversampling<double> oversamplerDouble { 2, 1, juce::dsp::Oversampling<double>::filterHalfBandFIREquiripple, true, true };
+    juce::dsp::Oversampling<float> oversamplerFloat4x { 2, 2, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true };
+    juce::dsp::Oversampling<double> oversamplerDouble4x { 2, 2, juce::dsp::Oversampling<double>::filterHalfBandFIREquiripple, true, true };
+    double hostSampleRate = 44100.0;
+    int currentOversampling = 1;
     ssl9000::DynamicSaturation saturation;
     juce::AudioProcessorValueTreeState state;
 };
