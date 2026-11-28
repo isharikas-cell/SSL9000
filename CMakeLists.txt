@@ -33,3 +33,14 @@ endfunction()
 
 add_ssl9000_plugin(SSL9000Channel "SSL9000 Channel" S9Ch Source/Channel/PluginProcessor.cpp)
 add_ssl9000_plugin(SSL9000Master "SSL9000 Master" S9Ms Source/Master/PluginProcessor.cpp)
+
+# Lightweight DSP/API validation executable. This does not claim alias-reduction
+# performance; it verifies the current DSP baseline and JUCE oversampling path.
+juce_add_console_app(SSL9000DSPTests
+  PRODUCT_NAME "SSL9000 DSP Tests")
+target_sources(SSL9000DSPTests PRIVATE tests/OversamplingApiSmoke.cpp)
+target_include_directories(SSL9000DSPTests PRIVATE Source/Shared)
+target_compile_features(SSL9000DSPTests PRIVATE cxx_std_20)
+target_link_libraries(SSL9000DSPTests PRIVATE juce::juce_dsp)
+enable_testing()
+add_test(NAME SSL9000DSPTests COMMAND $<TARGET_FILE:SSL9000DSPTests>)
