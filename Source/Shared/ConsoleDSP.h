@@ -15,6 +15,12 @@ public:
         envelope = 0.0;
     }
 
+    void setSampleRate(double sampleRate) noexcept {
+        const double sr = sampleRate > 1.0 ? sampleRate : 44100.0;
+        attackCoeff = std::exp(-1.0 / (0.008 * sr));
+        releaseCoeff = std::exp(-1.0 / (0.120 * sr));
+    }
+
     template <typename SampleType>
     void process(juce::dsp::AudioBlock<SampleType> block,
                  double drive, double width,
