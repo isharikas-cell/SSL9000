@@ -120,57 +120,176 @@ public:
     }
 
     class Editor final : public juce::AudioProcessorEditor {
+    private:
+        class ConsoleLookAndFeel final : public juce::LookAndFeel_V4 {
+        public:
+            ConsoleLookAndFeel() {
+                setColour(juce::Slider::textBoxTextColourId, juce::Colour(0xffe6e8e8));
+                setColour(juce::Slider::textBoxBackgroundColourId, juce::Colour(0xff171b1e));
+                setColour(juce::Slider::textBoxOutlineColourId, juce::Colour(0xff41494d));
+                setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xff171b1e));
+                setColour(juce::ComboBox::textColourId, juce::Colour(0xffe6e8e8));
+                setColour(juce::ComboBox::outlineColourId, juce::Colour(0xff657078));
+                setColour(juce::ComboBox::arrowColourId, juce::Colour(0xffd5b66b));
+            }
+
+            void drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
+                                  float sliderPos, float rotaryStartAngle, float rotaryEndAngle,
+                                  juce::Slider&) override {
+                const float diameter = juce::jmin(width - 18.0f, height - 24.0f);
+                const float cx = x + width * 0.5f;
+                const float cy = y + diameter * 0.5f + 5.0f;
+                const float radius = diameter * 0.5f;
+                const float angle = rotaryStartAngle + sliderPos * (rotaryEndAngle - rotaryStartAngle);
+
+                juce::Path track;
+                track.addCentredArc(cx, cy, radius - 4.0f, radius - 4.0f, 0.0f,
+                                    rotaryStartAngle, rotaryEndAngle, true);
+                g.setColour(juce::Colour(0xff41494d));
+                g.strokePath(track, juce::PathStrokeType(4.0f));
+
+                juce::Path active;
+                active.addCentredArc(cx, cy, radius - 4.0f, radius - 4.0f, 0.0f,
+                                     rotaryStartAngle, angle, true);
+                g.setColour(juce::Colour(0xffd5b66b));
+                g.strokePath(active, juce::PathStrokeType(4.0f));
+
+                const auto knobBounds = juce::Rectangle<float>(cx - radius + 9.0f, cy - radius + 9.0f,
+                                                               (radius - 9.0f) * 2.0f, (radius - 9.0f) * 2.0f);
+                g.setGradientFill(juce::ColourGradient(juce::Colour(0xff59636a), knobBounds.getX(),
+                                                       knobBounds.getY(), juce::Colour(0xff252c31),
+                                                       knobBounds.getRight(), knobBounds.getBottom(), false));
+                g.fillEllipse(knobBounds);
+                g.setColour(juce::Colour(0xff899399));
+                g.drawEllipse(knobBounds, 1.0f);
+
+                juce::Path pointer;
+                pointer.startNewSubPath(cx, cy - radius + 14.0f);
+                pointer.lineTo(cx, cy - radius + 25.0f);
+                pointer.applyTransform(juce::AffineTransform::rotation(angle, cx, cy));
+                g.setColour(juce::Colour(0xffffe6a3));
+                g.strokePath(pointer, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved,
+                                                           juce::PathStrokeType::rounded));
+                g.setColour(juce::Colour(0xff171b1e));
+                g.fillEllipse(cx - 3.0f, cy - 3.0f, 6.0f, 6.0f);
+            }
+        };
+
     public:
-        explicit Editor(SSL9000MasterProcessor& p) : AudioProcessorEditor(p), processor(p) {
-            setSize(620, 350);
-            title.setText("SSL9000 Master", juce::dontSendNotification);
-            title.setFont(juce::Font(22.0f, juce::Font::bold));
-            addAndMakeVisible(title);
-            addControl(drive, driveAttachment, driveLabel, "Saturation", "drive");
-            addControl(width, widthAttachment, widthLabel, "Stereo Width", "width");
-            addControl(distThreshold, distThresholdAttachment, distThresholdLabel, "Threshold", "dist_threshold");
-            addControl(distAmount, distAmountAttachment, distAmountLabel, "Distortion", "dist_amount");
-            addControl(distTone, distToneAttachment, distToneLabel, "Tone", "dist_tone");
-            addControl(distMix, distMixAttachment, distMixLabel, "Mix", "dist_mix");
-            oversampling.addItemList({ "Off", "2x", "4x" }, 1);
+        explicit Editor(SSL9000MasterProcessor& p)
+            : AudioProcessorEditor(p), processor(p) {
+            setLookAndFeel(&consoleLookAndFeel);
+            setSize(920, 500);
+
+            addControl(drive, driveAttachment, driveLabel, "SATURATION", "drive");
+            addControl(width, widthAttachment, widthLabel, "STEREO WIDTH", "width");
+            addControl(distThreshold, distThresholdAttachment, distThresholdLabel, "THRESHOLD", "dist_threshold");
+            addControl(distAmount, distAmountAttachment, distAmountLabel, "OVERDRIVE", "dist_amount");
+            addControl(distTone, distToneAttachment, distToneLabel, "TONE", "dist_tone");
+            addControl(distMix, distMixAttachment, distMixLabel, "MIX", "dist_mix");
+
+            oversampling.addItemList({ "OFF", "2X", "4X" }, 1);
             oversampling.setSelectedId(2, juce::dontSendNotification);
+            oversampling.setJustificationType(juce::Justification::centred);
             addAndMakeVisible(oversampling);
             oversamplingAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
                 processor.state, "oversampling", oversampling);
         }
+
+        ~Editor() override {
+            setLookAndFeel(nullptr);
+        }
+
         void paint(juce::Graphics& g) override {
-            g.fillAll(juce::Colour(0xff20242a));
-            g.setColour(juce::Colours::lightgrey);
-            g.drawText("Stereo master processing • double-precision DSP",
-                       20, 328, getWidth() - 40, 16, juce::Justification::centredLeft);
+            const auto bounds = getLocalBounds().toFloat();
+            g.fillAll(juce::Colour(0xff171b1e));
+
+            g.setGradientFill(juce::ColourGradient(juce::Colour(0xff343d43), 0.0f, 0.0f,
+                                                   juce::Colour(0xff22292e), 0.0f, 88.0f, false));
+            g.fillRect(0, 0, getWidth(), 88);
+
+            g.setColour(juce::Colour(0xffd5b66b));
+            g.fillRect(20, 18, 4, 48);
+            g.setColour(juce::Colour(0xfff0f1ed));
+            g.setFont(juce::Font(25.0f, juce::Font::bold));
+            g.drawText("SSL9000 MASTER", 38, 17, 430, 30, juce::Justification::centredLeft);
+            g.setColour(juce::Colour(0xffaeb8bb));
+            g.setFont(juce::Font(10.5f, juce::Font::bold));
+            g.drawText("SOLID STATE LOGIC  •  9000 SERIES", 40, 50, 430, 16, juce::Justification::centredLeft);
+            g.setColour(juce::Colour(0xffd5b66b));
+            g.drawText("STEREO", getWidth() - 115, 24, 78, 20, juce::Justification::centredRight);
+            g.setColour(juce::Colour(0xff7f8a90));
+            g.setFont(juce::Font(9.5f));
+            g.drawText("STEREO BUS PROCESSING  •  ANALOG-INSPIRED SIGNAL PATH", 22, 94, getWidth() - 44, 18, juce::Justification::centredLeft);
+
+            auto drawPanel = [&g](juce::Rectangle<int> r, const juce::String& heading, juce::Colour accent) {
+                g.setColour(juce::Colour(0xff242b30));
+                g.fillRoundedRectangle(r.toFloat(), 7.0f);
+                g.setColour(juce::Colour(0xff485258));
+                g.drawRoundedRectangle(r.toFloat(), 7.0f, 1.0f);
+                g.setColour(accent);
+                g.fillRect(r.getX() + 1, r.getY() + 1, r.getWidth() - 2, 3);
+                g.setColour(juce::Colour(0xffd9dedf));
+                g.setFont(juce::Font(11.0f, juce::Font::bold));
+                g.drawText(heading, r.getX() + 14, r.getY() + 12, r.getWidth() - 28, 20,
+                           juce::Justification::centredLeft);
+                g.setColour(juce::Colour(0xff465158));
+                g.drawHorizontalLine(r.getY() + 39, static_cast<float>(r.getX() + 12),
+                                     static_cast<float>(r.getRight() - 12));
+            };
+
+            drawPanel({ 20, 120, 276, 300 }, "INPUT / WIDTH", juce::Colour(0xffd5b66b));
+            drawPanel({ 310, 120, 590, 300 }, "SD-1 INSPIRED OVERDRIVE", juce::Colour(0xff6fa7a1));
+
+            g.setColour(juce::Colour(0xff7f8a90));
+            g.setFont(juce::Font(9.0f));
+            g.drawText("OVERSAMPLING", 22, 442, 120, 16, juce::Justification::centredLeft);
+            g.drawText("INTERNAL DSP  •  DOUBLE PRECISION", 560, 455, 338, 16,
+                       juce::Justification::centredRight);
+            g.setColour(juce::Colour(0xff394248));
+            g.drawHorizontalLine(435, 20.0f, static_cast<float>(getWidth() - 20));
         }
+
         void resized() override {
-            title.setBounds(20, 10, 580, 30);
-            const int xs[] { 35, 255, 475 };
-            const int ys[] { 52, 174 };
-            juce::Component* controls[] { &drive, &width, &distThreshold, &distAmount, &distTone, &distMix };
-            juce::Label* labels[] { &driveLabel, &widthLabel, &distThresholdLabel, &distAmountLabel, &distToneLabel, &distMixLabel };
-            for (int i = 0; i < 6; ++i) {
-                const int x = xs[i % 3], y = ys[i / 3];
-                labels[i]->setBounds(x, y, 110, 18);
-                controls[i]->setBounds(x, y + 18, 110, 94);
-            }
-            oversampling.setBounds(255, 302, 110, 24);
+            driveLabel.setBounds(39, 174, 108, 18);
+            drive.setBounds(34, 196, 118, 150);
+            widthLabel.setBounds(169, 174, 108, 18);
+            width.setBounds(164, 196, 118, 150);
+
+            distThresholdLabel.setBounds(328, 174, 118, 18);
+            distThreshold.setBounds(324, 196, 122, 150);
+            distAmountLabel.setBounds(468, 174, 118, 18);
+            distAmount.setBounds(464, 196, 122, 150);
+            distToneLabel.setBounds(608, 174, 118, 18);
+            distTone.setBounds(604, 196, 122, 150);
+            distMixLabel.setBounds(748, 174, 118, 18);
+            distMix.setBounds(744, 196, 122, 150);
+
+            oversampling.setBounds(150, 440, 100, 26);
         }
+
     private:
-        void addControl(juce::Slider& s,
-                        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>& a,
-                        juce::Label& label, const juce::String& labelText, const juce::String& id) {
+        void addControl(juce::Slider& slider,
+                        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>& attachment,
+                        juce::Label& label, const juce::String& labelText, const juce::String& parameterId) {
             label.setText(labelText, juce::dontSendNotification);
             label.setJustificationType(juce::Justification::centred);
+            label.setFont(juce::Font(10.0f, juce::Font::bold));
+            label.setColour(juce::Label::textColourId, juce::Colour(0xffc7d0d1));
             addAndMakeVisible(label);
-            s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-            s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 76, 18);
-            addAndMakeVisible(s);
-            a = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.state, id, s);
+
+            slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+            slider.setRotaryParameters(juce::MathConstants<float>::pi * 1.2f,
+                                       juce::MathConstants<float>::pi * 2.8f, true);
+            slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 76, 19);
+            slider.setNumDecimalPlacesToDisplay(1);
+            addAndMakeVisible(slider);
+            attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+                processor.state, parameterId, slider);
         }
+
         SSL9000MasterProcessor& processor;
-        juce::Label title;
+        ConsoleLookAndFeel consoleLookAndFeel;
         juce::Slider drive, width, distThreshold, distAmount, distTone, distMix;
         juce::Label driveLabel, widthLabel, distThresholdLabel, distAmountLabel, distToneLabel, distMixLabel;
         juce::ComboBox oversampling;
