@@ -88,7 +88,7 @@ void testOversamplingApi(size_t stages)
 
 
 template <typename Sample>
-void testDS1Distortion()
+void testSD1Overdrive()
 {
     {
         juce::AudioBuffer<Sample> dry(2, 512);
@@ -101,7 +101,7 @@ void testDS1Distortion()
         for (int ch = 0; ch < 2; ++ch)
             for (int i = 0; i < dry.getNumSamples(); ++i)
                 original.setSample(ch, i, dry.getSample(ch, i));
-        ssl9000::DS1Distortion dsp;
+        ssl9000::SD1Overdrive dsp;
         dsp.prepare(48000.0);
         dsp.process(dry, -12.0, 100.0, 100.0, 0.0);
         for (int ch = 0; ch < 2; ++ch)
@@ -119,7 +119,7 @@ void testDS1Distortion()
             driven.setSample(0, i, value);
             driven.setSample(1, i, value);
         }
-        ssl9000::DS1Distortion dsp;
+        ssl9000::SD1Overdrive dsp;
         dsp.prepare(48000.0);
         dsp.process(driven, -12.0, 100.0, 50.0, 100.0);
         double maximum = 0.0;
@@ -142,8 +142,8 @@ int main()
 {
     testBaselineDSP<float>();
     testBaselineDSP<double>();
-    testDS1Distortion<float>();
-    testDS1Distortion<double>();
+    testSD1Overdrive<float>();
+    testSD1Overdrive<double>();
     testOversamplingApi<float>(1);  // 2x
     testOversamplingApi<float>(2);  // 4x
     testOversamplingApi<double>(1);
