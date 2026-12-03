@@ -118,7 +118,7 @@ public:
             const double tonePosition = tone.getNextValue();
             const double wetMix = mix.getNextValue();
 
-            const double drive = 1.0 + amountValue * 36.0;
+            const double drive = 1.0 + amountValue * 18.0;
             const double lowGain = 1.0 - 0.65 * tonePosition;
             const double inputL = static_cast<double>(left[i]);
             const double inputR = static_cast<double>(right[i]);
