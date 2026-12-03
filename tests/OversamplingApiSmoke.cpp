@@ -166,7 +166,8 @@ void testSD1ToneRetainsTopEnd()
         outputEnergy += output * output;
     }
     const double ratio = std::sqrt(outputEnergy / inputEnergy);
-    expect(ratio > 1.2, "SD-1 tone stage must retain and gently lift 20 kHz content");
+    expect(ratio > 0.95 && ratio < 1.05,
+        "SD-1 tone stage must preserve 20 kHz content without rolling it off or boosting peaks");
 }
 
 int main()
