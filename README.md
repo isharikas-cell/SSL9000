@@ -16,13 +16,13 @@ The current prototype uses a linked-stereo envelope follower (8 ms attack / 120 
 
 ## Distortion
 
-Both plugins include a separate DS-1-inspired distortion stage with four project-state parameters:
+Both plugins include a separate SD-1-inspired soft-overdrive stage with four project-state parameters:
 - **Threshold**: input level (dBFS) at which clipping begins.
 - **Distortion**: clipping intensity.
 - **Tone**: post-distortion high-frequency tilt.
 - **Mix**: parallel blend between the dry and processed signals.
 
-The distortion stage uses smoothed parameter changes, stereo-linked processing paths, and preallocated DSP state. It runs inside the selected Off / 2x / 4x oversampling path and supports both float and double host buffers. This is a new algorithmic interpretation of a classic hard-clipping pedal character, not a component-level or exact BOSS DS-1 emulation; the project is not affiliated with or endorsed by BOSS.
+The distortion stage uses smoothed parameter changes, stereo-linked processing paths, and preallocated DSP state. It runs inside the selected Off / 2x / 4x oversampling path and supports both float and double host buffers. The overdrive uses an asymmetric soft-clipping transfer curve inspired by the SD-1 family of overdrive circuits. Tone is implemented as a non-cutting high shelf: its neutral setting does not roll off treble, and higher settings lift the upper band rather than imposing a fixed high-frequency cutoff. The DSP response is validated through 20 kHz at 96 kHz sample rate. This is not a component-level or exact BOSS SD-1 emulation; the project is not affiliated with or endorsed by BOSS.
 
 ## Build
 
