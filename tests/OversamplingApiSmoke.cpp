@@ -133,9 +133,40 @@ void testSD1Overdrive()
                     2.0 * juce::MathConstants<double>::pi * 997.0 * i / 48000.0);
                 changed = changed || std::abs(value - input) > 0.01;
             }
-        expect(maximum <= 1.0001, "distortion clipper must bound full-scale peaks");
-        expect(changed, "distortion must alter a signal above its threshold");
+        expect(maximum <= 1.0001, "SD-1 soft clipper must bound full-scale peaks");
+        expect(changed, "SD-1 overdrive must alter a signal above its threshold");
     }
+}
+
+template <typename Sample>
+void testSD1ToneRetainsTopEnd()
+{
+    constexpr int samples = 8192;
+    constexpr double sampleRate = 96000.0;
+    constexpr double frequency = 20000.0;
+    juce::AudioBuffer<Sample> signal(2, samples);
+    for (int i = 0; i < samples; ++i) {
+        const auto value = static_cast<Sample>(0.2 * std::sin(
+            2.0 * juce::MathConstants<double>::pi * frequency * i / sampleRate));
+        signal.setSample(0, i, value);
+        signal.setSample(1, i, value);
+    }
+
+    ssl9000::SD1Overdrive dsp;
+    dsp.prepare(sampleRate);
+    // Zero drive isolates the tone network: the top octave must not be rolled off.
+    dsp.process(signal, -12.0, 0.0, 100.0, 100.0);
+
+    double inputEnergy = 0.0, outputEnergy = 0.0;
+    for (int i = samples / 2; i < samples; ++i) {
+        const double input = 0.2 * std::sin(
+            2.0 * juce::MathConstants<double>::pi * frequency * i / sampleRate);
+        const double output = static_cast<double>(signal.getSample(0, i));
+        inputEnergy += input * input;
+        outputEnergy += output * output;
+    }
+    const double ratio = std::sqrt(outputEnergy / inputEnergy);
+    expect(ratio > 1.2, "SD-1 tone stage must retain and gently lift 20 kHz content");
 }
 
 int main()
@@ -144,6 +175,8 @@ int main()
     testBaselineDSP<double>();
     testSD1Overdrive<float>();
     testSD1Overdrive<double>();
+    testSD1ToneRetainsTopEnd<float>();
+    testSD1ToneRetainsTopEnd<double>();
     testOversamplingApi<float>(1);  // 2x
     testOversamplingApi<float>(2);  // 4x
     testOversamplingApi<double>(1);
