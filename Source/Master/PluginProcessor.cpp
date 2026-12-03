@@ -201,7 +201,6 @@ public:
         }
 
         void paint(juce::Graphics& g) override {
-            const auto bounds = getLocalBounds().toFloat();
             g.fillAll(juce::Colour(0xff171b1e));
 
             g.setGradientFill(juce::ColourGradient(juce::Colour(0xff343d43), 0.0f, 0.0f,
