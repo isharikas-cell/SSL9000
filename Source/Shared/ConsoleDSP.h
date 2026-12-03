@@ -73,12 +73,13 @@ private:
 
 
  
-// DS-1-inspired distortion stage: thresholded clipping, post-distortion tilt tone,
-// and parallel dry/wet blend. All state is preallocated and uses double precision.
-class DS1Distortion {
+// SD-1-inspired asymmetrical soft-overdrive stage.
+// Uses a smooth, asymmetric transfer curve and a non-cutting high-shelf tone control.
+// DSP state and intermediate calculations use double precision.
+class SD1Overdrive {
 public:
-    void prepare(double sampleRate) noexcept {
-        setSampleRate(sampleRate);
+    void prepare(double newSampleRate) noexcept {
+        setSampleRate(newSampleRate);
         threshold.setCurrentAndTargetValue(std::pow(10.0, -12.0 / 20.0));
         amount.setCurrentAndTargetValue(0.0);
         tone.setCurrentAndTargetValue(0.5);
@@ -88,7 +89,9 @@ public:
 
     void setSampleRate(double newSampleRate) noexcept {
         sampleRate = newSampleRate > 1.0 ? newSampleRate : 44100.0;
-        toneLowpassCoeff = std::exp(-2.0 * juce::MathConstants<double>::pi * 1200.0 / sampleRate);
+        // Shelf pivot only; unlike the previous tone stage this never attenuates
+        // the high-frequency band. The response remains active through 20 kHz.
+        toneLowpassCoeff = std::exp(-2.0 * juce::MathConstants<double>::pi * 4500.0 / sampleRate);
         threshold.reset(sampleRate, 0.02);
         amount.reset(sampleRate, 0.02);
         tone.reset(sampleRate, 0.02);
@@ -114,19 +117,20 @@ public:
             const double amountValue = amount.getNextValue();
             const double tonePosition = tone.getNextValue();
             const double wetMix = mix.getNextValue();
-            const double drive = 1.0 + amountValue * 39.0;
-            const double denominator = 1.0 - std::exp(-drive);
-            const double highGain = 0.25 + 1.5 * tonePosition;
 
+            const double drive = 1.0 + amountValue * 18.0;
+            const double highGain = 1.0 + 0.8 * tonePosition;
             const double inputL = static_cast<double>(left[i]);
             const double inputR = static_cast<double>(right[i]);
-            const double clippedL = clip(inputL, thresholdLevel, amountValue, drive, denominator);
-            const double clippedR = clip(inputR, thresholdLevel, amountValue, drive, denominator);
+            const double drivenL = softClip(inputL, thresholdLevel, drive, 1.0);
+            const double drivenR = softClip(inputR, thresholdLevel, drive, 0.78);
 
-            lowState[0] = toneLowpassCoeff * lowState[0] + (1.0 - toneLowpassCoeff) * clippedL;
-            lowState[1] = toneLowpassCoeff * lowState[1] + (1.0 - toneLowpassCoeff) * clippedR;
-            const double tonedL = lowState[0] + (clippedL - lowState[0]) * highGain;
-            const double tonedR = lowState[1] + (clippedR - lowState[1]) * highGain;
+            lowState[0] = toneLowpassCoeff * lowState[0] + (1.0 - toneLowpassCoeff) * drivenL;
+            lowState[1] = toneLowpassCoeff * lowState[1] + (1.0 - toneLowpassCoeff) * drivenR;
+            // Neutral at Tone=0; higher settings add a gentle high shelf instead
+            // of rolling off treble. No fixed 1.2 kHz low-pass remains in the path.
+            const double tonedL = lowState[0] + (drivenL - lowState[0]) * highGain;
+            const double tonedR = lowState[1] + (drivenR - lowState[1]) * highGain;
 
             left[i] = static_cast<SampleType>(inputL + wetMix * (tonedL - inputL));
             right[i] = static_cast<SampleType>(inputR + wetMix * (tonedR - inputR));
@@ -142,16 +146,18 @@ public:
     }
 
 private:
-    static double clip(double input, double thresholdLevel, double amountValue,
-                       double drive, double denominator) noexcept {
+    static double softClip(double input, double thresholdLevel,
+                           double drive, double asymmetry) noexcept {
         const double magnitude = std::abs(input);
-        if (amountValue <= 1.0e-6 || magnitude <= thresholdLevel)
+        if (magnitude <= thresholdLevel)
             return input;
 
         const double headroom = juce::jmax(1.0e-6, 1.0 - thresholdLevel);
         const double over = juce::jlimit(0.0, 1.0, (magnitude - thresholdLevel) / headroom);
-        const double shaped = thresholdLevel + headroom
-            * (1.0 - std::exp(-drive * over)) / denominator;
+        const double curveDrive = drive * asymmetry;
+        const double normaliser = juce::jmax(1.0e-9, std::tanh(curveDrive));
+        const double shaped = thresholdLevel
+            + headroom * std::tanh(curveDrive * over) / normaliser;
         return std::copysign(shaped, input);
     }
 
