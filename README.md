@@ -14,6 +14,16 @@ Both processors advertise VST3 double-precision support to the host. The DSP sta
 
 The current prototype uses a linked-stereo envelope follower (8 ms attack / 120 ms release). As the detected signal level rises above the processor's threshold, the nonlinear transfer curve progressively increases, generating more harmonics on louder passages. Drive sets the maximum intensity; it is not a static gain boost. Stereo Width controls the mid/side balance; there is no left/right crosstalk or channel-mixing control. This is an independent work-in-progress and is not an exact or measured emulation of any hardware console, nor is it affiliated with or endorsed by Solid State Logic.
 
+## Distortion
+
+Both plugins include a separate DS-1-inspired distortion stage with four project-state parameters:
+- **Threshold**: input level (dBFS) at which clipping begins.
+- **Distortion**: clipping intensity.
+- **Tone**: post-distortion high-frequency tilt.
+- **Mix**: parallel blend between the dry and processed signals.
+
+The distortion stage uses smoothed parameter changes, stereo-linked processing paths, and preallocated DSP state. It runs inside the selected Off / 2x / 4x oversampling path and supports both float and double host buffers. This is a new algorithmic interpretation of a classic hard-clipping pedal character, not a component-level or exact BOSS DS-1 emulation; the project is not affiliated with or endorsed by BOSS.
+
 ## Build
 
 The CMake project fetches JUCE 8.0.6 at configure time. On Windows, use Visual Studio 2022 with the C++ desktop workload:
