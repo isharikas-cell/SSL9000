@@ -134,11 +134,10 @@ public:
             const double tonedL = drivenL + (lowGain - 1.0) * lowState[0];
             const double tonedR = drivenR + (lowGain - 1.0) * lowState[1];
 
-            // Keep the final wet/dry result inside the normalized audio range.
-            // The tone shelf can introduce a small phase-related peak overshoot
-            // even though the asymmetric soft clipper itself is bounded.
-            const double outputL = juce::jlimit(-1.0, 1.0, inputL + wetMix * (tonedL - inputL));
-            const double outputR = juce::jlimit(-1.0, 1.0, inputR + wetMix * (tonedR - inputR));
+            // A soft knee catches rare shelf-related overshoots without the
+            // derivative discontinuity (and crackle) of a hard sample clamp.
+            const double outputL = smoothLimit(inputL + wetMix * (tonedL - inputL));
+            const double outputR = smoothLimit(inputR + wetMix * (tonedR - inputR));
             left[i] = static_cast<SampleType>(outputL);
             right[i] = static_cast<SampleType>(outputR);
         }
@@ -153,6 +152,18 @@ public:
     }
 
 private:
+    static double smoothLimit(double input) noexcept {
+        constexpr double kneeStart = 0.98;
+        constexpr double remainingHeadroom = 1.0 - kneeStart;
+        const double magnitude = std::abs(input);
+        if (magnitude <= kneeStart)
+            return input;
+
+        const double limited = kneeStart + remainingHeadroom
+            * std::tanh((magnitude - kneeStart) / remainingHeadroom);
+        return std::copysign(limited, input);
+    }
+
     static double softClip(double input, double thresholdLevel,
                            double drive, double asymmetry) noexcept {
         const double magnitude = std::abs(input);
@@ -160,11 +171,13 @@ private:
             return input;
 
         const double headroom = juce::jmax(1.0e-6, 1.0 - thresholdLevel);
-        const double over = juce::jlimit(0.0, 1.0, (magnitude - thresholdLevel) / headroom);
-        const double curveDrive = drive * asymmetry;
-        const double normaliser = juce::jmax(1.0e-9, std::tanh(curveDrive));
+        const double curveDrive = juce::jmax(1.0, drive * asymmetry);
+        // Use an excess-level tanh with unity slope at the threshold.
+        // This keeps both value and first derivative continuous as the
+        // waveform crosses the onset of distortion (avoids transient ticks).
+        const double over = (magnitude - thresholdLevel) / headroom;
         const double shaped = thresholdLevel
-            + headroom * std::tanh(curveDrive * over) / normaliser;
+            + headroom * std::tanh(curveDrive * over) / curveDrive;
         return std::copysign(shaped, input);
     }
 
