@@ -97,13 +97,16 @@ void testDS1Distortion()
             dry.setSample(0, i, value);
             dry.setSample(1, i, static_cast<Sample>(-0.7 * value));
         }
+        juce::AudioBuffer<Sample> original(2, 512);
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < dry.getNumSamples(); ++i)
+                original.setSample(ch, i, dry.getSample(ch, i));
         ssl9000::DS1Distortion dsp;
         dsp.prepare(48000.0);
         dsp.process(dry, -12.0, 100.0, 100.0, 0.0);
         for (int ch = 0; ch < 2; ++ch)
             for (int i = 0; i < dry.getNumSamples(); ++i)
-                expect(dry.getSample(ch, i) == static_cast<Sample>(ch == 0
-                    ? 0.6 * std::sin(0.031 * i) : -0.42 * std::sin(0.031 * i)),
+                expect(dry.getSample(ch, i) == original.getSample(ch, i),
                     "distortion mix at zero must preserve the dry signal");
     }
 
@@ -126,7 +129,9 @@ void testDS1Distortion()
                 const double value = static_cast<double>(driven.getSample(ch, i));
                 expect(std::isfinite(value), "distortion output must remain finite");
                 maximum = juce::jmax(maximum, std::abs(value));
-                changed = changed || std::abs(value) < 0.89;
+                const double input = 0.9 * std::sin(
+                    2.0 * juce::MathConstants<double>::pi * 997.0 * i / 48000.0);
+                changed = changed || std::abs(value - input) > 0.01;
             }
         expect(maximum <= 1.0001, "distortion clipper must bound full-scale peaks");
         expect(changed, "distortion must alter a signal above its threshold");
