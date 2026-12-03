@@ -86,10 +86,59 @@ void testOversamplingApi(size_t stages)
 }
 }
 
+
+template <typename Sample>
+void testDS1Distortion()
+{
+    {
+        juce::AudioBuffer<Sample> dry(2, 512);
+        for (int i = 0; i < dry.getNumSamples(); ++i) {
+            const auto value = static_cast<Sample>(0.6 * std::sin(0.031 * i));
+            dry.setSample(0, i, value);
+            dry.setSample(1, i, static_cast<Sample>(-0.7 * value));
+        }
+        ssl9000::DS1Distortion dsp;
+        dsp.prepare(48000.0);
+        dsp.process(dry, -12.0, 100.0, 100.0, 0.0);
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < dry.getNumSamples(); ++i)
+                expect(dry.getSample(ch, i) == static_cast<Sample>(ch == 0
+                    ? 0.6 * std::sin(0.031 * i) : -0.42 * std::sin(0.031 * i)),
+                    "distortion mix at zero must preserve the dry signal");
+    }
+
+    {
+        constexpr int samples = 4096;
+        juce::AudioBuffer<Sample> driven(2, samples);
+        for (int i = 0; i < samples; ++i) {
+            const auto value = static_cast<Sample>(0.9 * std::sin(
+                2.0 * juce::MathConstants<double>::pi * 997.0 * i / 48000.0));
+            driven.setSample(0, i, value);
+            driven.setSample(1, i, value);
+        }
+        ssl9000::DS1Distortion dsp;
+        dsp.prepare(48000.0);
+        dsp.process(driven, -12.0, 100.0, 50.0, 100.0);
+        double maximum = 0.0;
+        bool changed = false;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < samples; ++i) {
+                const double value = static_cast<double>(driven.getSample(ch, i));
+                expect(std::isfinite(value), "distortion output must remain finite");
+                maximum = juce::jmax(maximum, std::abs(value));
+                changed = changed || std::abs(value) < 0.89;
+            }
+        expect(maximum <= 1.0001, "distortion clipper must bound full-scale peaks");
+        expect(changed, "distortion must alter a signal above its threshold");
+    }
+}
+
 int main()
 {
     testBaselineDSP<float>();
     testBaselineDSP<double>();
+    testDS1Distortion<float>();
+    testDS1Distortion<double>();
     testOversamplingApi<float>(1);  // 2x
     testOversamplingApi<float>(2);  // 4x
     testOversamplingApi<double>(1);
