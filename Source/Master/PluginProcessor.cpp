@@ -210,6 +210,7 @@ public:
     double hostSampleRate = 44100.0;
     int currentOversampling = 1;
     ssl9000::DynamicSaturation saturation;
+    ssl9000::DS1Distortion distortion;
     juce::AudioProcessorValueTreeState state;
 };
 
