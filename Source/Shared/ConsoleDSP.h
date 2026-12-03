@@ -91,7 +91,7 @@ public:
         sampleRate = newSampleRate > 1.0 ? newSampleRate : 44100.0;
         // Shelf pivot only; unlike the previous tone stage this never attenuates
         // the high-frequency band. The response remains active through 20 kHz.
-        toneLowpassCoeff = std::exp(-2.0 * juce::MathConstants<double>::pi * 4500.0 / sampleRate);
+        toneLowpassCoeff = std::exp(-2.0 * juce::MathConstants<double>::pi * 500.0 / sampleRate);
         threshold.reset(sampleRate, 0.02);
         amount.reset(sampleRate, 0.02);
         tone.reset(sampleRate, 0.02);
@@ -119,7 +119,7 @@ public:
             const double wetMix = mix.getNextValue();
 
             const double drive = 1.0 + amountValue * 18.0;
-            const double highGain = 1.0 + 0.8 * tonePosition;
+            const double lowGain = 1.0 - 0.65 * tonePosition;
             const double inputL = static_cast<double>(left[i]);
             const double inputR = static_cast<double>(right[i]);
             const double drivenL = amountValue <= 1.0e-6 ? inputL
@@ -129,13 +129,10 @@ public:
 
             lowState[0] = toneLowpassCoeff * lowState[0] + (1.0 - toneLowpassCoeff) * drivenL;
             lowState[1] = toneLowpassCoeff * lowState[1] + (1.0 - toneLowpassCoeff) * drivenR;
-            // Neutral at Tone=0; higher settings add a gentle high shelf instead
-            // of rolling off treble. No fixed 1.2 kHz low-pass remains in the path.
-            // Keep the upper band at unity gain and shape brightness by attenuating
-            // progressively less low-frequency content. This preserves treble
-            // instead of boosting peaks beyond the soft clipper's ceiling.
-            const double tonedL = lowState[0] / highGain + (drivenL - lowState[0]);
-            const double tonedR = lowState[1] / highGain + (drivenR - lowState[1]);
+            // Broad low shelf: reduce low-frequency content as Tone increases.
+            // The 500 Hz pivot keeps the 20 kHz band effectively at unity gain.
+            const double tonedL = drivenL + (lowGain - 1.0) * lowState[0];
+            const double tonedR = drivenR + (lowGain - 1.0) * lowState[1];
 
             left[i] = static_cast<SampleType>(inputL + wetMix * (tonedL - inputL));
             right[i] = static_cast<SampleType>(inputR + wetMix * (tonedR - inputR));
