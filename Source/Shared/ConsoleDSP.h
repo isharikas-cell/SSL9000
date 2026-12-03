@@ -46,14 +46,18 @@ public:
             const double activity = juce::jlimit(0.0, 1.0, (envelope - threshold) / kneeRange);
             const double saturation = driveAmount * activity;
             const double curve = 1.0 + saturation * (maxCurve - 1.0);
-            const double mid = 0.5 * (inL + inR);
-            const double side = 0.5 * (inL - inR) * sideGain;
-            const double dryL = mid + side;
-            const double dryR = mid - side;
-            const double shapedL = std::tanh(dryL * curve) / curve;
-            const double shapedR = std::tanh(dryR * curve) / curve;
-            left[i] = static_cast<SampleType>(dryL + saturation * (shapedL - dryL));
-            right[i] = static_cast<SampleType>(dryR + saturation * (shapedR - dryR));
+            // Saturate the original stereo channels first. Apply width afterwards
+            // in the linear M/S domain so changing Side gain cannot modulate or
+            // distort the Mid (phantom-centre) signal.
+            const double shapedL = std::tanh(inL * curve) / curve;
+            const double shapedR = std::tanh(inR * curve) / curve;
+            const double saturatedL = inL + saturation * (shapedL - inL);
+            const double saturatedR = inR + saturation * (shapedR - inR);
+
+            const double mid = 0.5 * (saturatedL + saturatedR);
+            const double side = 0.5 * (saturatedL - saturatedR) * sideGain;
+            left[i] = static_cast<SampleType>(mid + side);
+            right[i] = static_cast<SampleType>(mid - side);
         }
     }
 
