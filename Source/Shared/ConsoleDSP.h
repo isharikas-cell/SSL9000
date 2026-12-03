@@ -122,8 +122,10 @@ public:
             const double highGain = 1.0 + 0.8 * tonePosition;
             const double inputL = static_cast<double>(left[i]);
             const double inputR = static_cast<double>(right[i]);
-            const double drivenL = softClip(inputL, thresholdLevel, drive, 1.0);
-            const double drivenR = softClip(inputR, thresholdLevel, drive, 0.78);
+            const double drivenL = amountValue <= 1.0e-6 ? inputL
+                : softClip(inputL, thresholdLevel, drive, 1.0);
+            const double drivenR = amountValue <= 1.0e-6 ? inputR
+                : softClip(inputR, thresholdLevel, drive, 0.78);
 
             lowState[0] = toneLowpassCoeff * lowState[0] + (1.0 - toneLowpassCoeff) * drivenL;
             lowState[1] = toneLowpassCoeff * lowState[1] + (1.0 - toneLowpassCoeff) * drivenR;
