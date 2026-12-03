@@ -131,8 +131,11 @@ public:
             lowState[1] = toneLowpassCoeff * lowState[1] + (1.0 - toneLowpassCoeff) * drivenR;
             // Neutral at Tone=0; higher settings add a gentle high shelf instead
             // of rolling off treble. No fixed 1.2 kHz low-pass remains in the path.
-            const double tonedL = lowState[0] + (drivenL - lowState[0]) * highGain;
-            const double tonedR = lowState[1] + (drivenR - lowState[1]) * highGain;
+            // Keep the upper band at unity gain and shape brightness by attenuating
+            // progressively less low-frequency content. This preserves treble
+            // instead of boosting peaks beyond the soft clipper's ceiling.
+            const double tonedL = lowState[0] / highGain + (drivenL - lowState[0]);
+            const double tonedR = lowState[1] / highGain + (drivenR - lowState[1]);
 
             left[i] = static_cast<SampleType>(inputL + wetMix * (tonedL - inputL));
             right[i] = static_cast<SampleType>(inputR + wetMix * (tonedR - inputR));
