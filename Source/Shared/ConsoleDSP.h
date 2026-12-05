@@ -89,12 +89,14 @@ public:
         tone.setCurrentAndTargetValue(0.5);
         mix.setCurrentAndTargetValue(0.0);
         lowState[0] = lowState[1] = 0.0;
+        resetHighCutState();
     }
 
     void setSampleRate(double newSampleRate) noexcept {
         sampleRate = newSampleRate > 1.0 ? newSampleRate : 44100.0;
-        // Shelf pivot only; unlike the previous tone stage this never attenuates
-        // the high-frequency band. The response remains active through 20 kHz.
+        updateHighCutCoefficients();
+        // Shelf pivot only; the dedicated output low-pass below defines the
+        // 20 kHz upper bandwidth of this overdrive stage.
         toneLowpassCoeff = std::exp(-2.0 * juce::MathConstants<double>::pi * 500.0 / sampleRate);
         threshold.reset(sampleRate, 0.02);
         amount.reset(sampleRate, 0.02);
@@ -142,8 +144,10 @@ public:
             // derivative discontinuity (and crackle) of a hard sample clamp.
             const double outputL = smoothLimit(inputL + wetMix * (tonedL - inputL));
             const double outputR = smoothLimit(inputR + wetMix * (tonedR - inputR));
-            left[i] = static_cast<SampleType>(outputL);
-            right[i] = static_cast<SampleType>(outputR);
+            // Apply the 20 kHz bandwidth limit after wet/dry blending so no
+            // signal above the specified cutoff can leave this overdrive stage.
+            left[i] = static_cast<SampleType>(processHighCut(outputL, 0));
+            right[i] = static_cast<SampleType>(processHighCut(outputR, 1));
         }
     }
 
@@ -156,6 +160,57 @@ public:
     }
 
 private:
+    struct BiquadCoefficients {
+        double b0 = 1.0, b1 = 0.0, b2 = 0.0;
+        double a1 = 0.0, a2 = 0.0;
+    };
+
+    struct BiquadState {
+        double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
+    };
+
+    void updateHighCutCoefficients() noexcept {
+        // Two Butterworth sections form a smooth fourth-order low-pass.
+        // Keep the cutoff at 20 kHz whenever the host rate can represent it.
+        const double cutoff = juce::jmin(20000.0, sampleRate * 0.49);
+        const double omega = 2.0 * juce::MathConstants<double>::pi * cutoff / sampleRate;
+        const double cosine = std::cos(omega);
+        const double sine = std::sin(omega);
+        constexpr double qValues[2] { 0.541196100146197, 1.306562964876377 };
+        for (int section = 0; section < 2; ++section) {
+            const double alpha = sine / (2.0 * qValues[section]);
+            const double a0 = 1.0 + alpha;
+            highCut[section].b0 = ((1.0 - cosine) * 0.5) / a0;
+            highCut[section].b1 = (1.0 - cosine) / a0;
+            highCut[section].b2 = highCut[section].b0;
+            highCut[section].a1 = (-2.0 * cosine) / a0;
+            highCut[section].a2 = (1.0 - alpha) / a0;
+        }
+    }
+
+    void resetHighCutState() noexcept {
+        for (auto& channel : highCutState)
+            for (auto& section : channel)
+                section = {};
+    }
+
+    double processHighCut(double input, int channel) noexcept {
+        double output = input;
+        for (int section = 0; section < 2; ++section) {
+            auto& state = highCutState[channel][section];
+            const auto& coeff = highCut[section];
+            const double filtered = coeff.b0 * output
+                + coeff.b1 * state.x1 + coeff.b2 * state.x2
+                - coeff.a1 * state.y1 - coeff.a2 * state.y2;
+            state.x2 = state.x1;
+            state.x1 = output;
+            state.y2 = state.y1;
+            state.y1 = filtered;
+            output = filtered;
+        }
+        return output;
+    }
+
     static double smoothLimit(double input) noexcept {
         constexpr double kneeStart = 0.98;
         constexpr double remainingHeadroom = 1.0 - kneeStart;
@@ -188,6 +243,8 @@ private:
     double sampleRate = 44100.0;
     double toneLowpassCoeff = 0.0;
     double lowState[2] { 0.0, 0.0 };
+    BiquadCoefficients highCut[2];
+    BiquadState highCutState[2][2];
     juce::SmoothedValue<double> threshold, amount, tone, mix;
 };
 
