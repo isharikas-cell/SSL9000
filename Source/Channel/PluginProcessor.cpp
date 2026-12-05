@@ -31,7 +31,13 @@ public:
         return p;
     }
 
-    const juce::String getName() const override { return "SSL9000 Channel"; }
+    const juce::String getName() const override {
+#if defined(SSL9000_CS_BUILD)
+        return "SSL9000 CS Channel";
+#else
+        return "SSL9000 Channel";
+#endif
+    }
     void prepareToPlay(double sampleRate, int maximumBlockSize) override {
         hostSampleRate = sampleRate;
         oversamplerFloat.initProcessing(static_cast<size_t>(juce::jmax(1, maximumBlockSize)));
@@ -211,7 +217,11 @@ public:
             g.fillRect(20, 18, 4, 48);
             g.setColour(juce::Colour(0xfff0f1ed));
             g.setFont(juce::Font(25.0f, juce::Font::bold));
+            #if defined(SSL9000_CS_BUILD)
+            g.drawText("SSL9000 CS CHANNEL", 38, 17, 430, 30, juce::Justification::centredLeft);
+#else
             g.drawText("SSL9000 CHANNEL", 38, 17, 430, 30, juce::Justification::centredLeft);
+#endif
             g.setColour(juce::Colour(0xffaeb8bb));
             g.setFont(juce::Font(10.5f, juce::Font::bold));
             g.drawText("SOLID STATE LOGIC  |  9000 SERIES", 40, 50, 430, 16, juce::Justification::centredLeft);
