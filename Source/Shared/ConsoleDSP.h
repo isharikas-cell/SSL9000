@@ -124,11 +124,19 @@ public:
             const double amountValue = amount.getNextValue();
             const double tonePosition = tone.getNextValue();
             const double wetMix = mix.getNextValue();
+            const double inputL = static_cast<double>(left[i]);
+            const double inputR = static_cast<double>(right[i]);
+
+            // A fully dry setting is a true bypass: preserve every sample bit-for-bit.
+            if (wetMix <= 1.0e-6) {
+                left[i] = static_cast<SampleType>(inputL);
+                right[i] = static_cast<SampleType>(inputR);
+                resetHighCutState();
+                continue;
+            }
 
             const double drive = 1.0 + amountValue * 18.0;
             const double lowGain = 1.0 - 0.65 * tonePosition;
-            const double inputL = static_cast<double>(left[i]);
-            const double inputR = static_cast<double>(right[i]);
             const double drivenL = amountValue <= 1.0e-6 ? inputL
                 : softClip(inputL, thresholdLevel, drive, 1.0);
             const double drivenR = amountValue <= 1.0e-6 ? inputR
@@ -171,14 +179,17 @@ private:
     };
 
     void updateHighCutCoefficients() noexcept {
-        // Two Butterworth sections form a smooth fourth-order low-pass.
-        // Keep the cutoff at 20 kHz whenever the host rate can represent it.
+        // Four Butterworth sections form a steep eighth-order low-pass.
+        // Keep the passband edge at 20 kHz whenever the host rate can represent it.
         const double cutoff = juce::jmin(20000.0, sampleRate * 0.49);
         const double omega = 2.0 * juce::MathConstants<double>::pi * cutoff / sampleRate;
         const double cosine = std::cos(omega);
         const double sine = std::sin(omega);
-        constexpr double qValues[2] { 0.541196100146197, 1.306562964876377 };
-        for (int section = 0; section < 2; ++section) {
+        constexpr double qValues[4] {
+            0.509795579104159, 0.601344886935045,
+            0.899976223136416, 2.562915447741506
+        };
+        for (int section = 0; section < 4; ++section) {
             const double alpha = sine / (2.0 * qValues[section]);
             const double a0 = 1.0 + alpha;
             highCut[section].b0 = ((1.0 - cosine) * 0.5) / a0;
@@ -197,7 +208,7 @@ private:
 
     double processHighCut(double input, int channel) noexcept {
         double output = input;
-        for (int section = 0; section < 2; ++section) {
+        for (int section = 0; section < 4; ++section) {
             auto& state = highCutState[channel][section];
             const auto& coeff = highCut[section];
             const double filtered = coeff.b0 * output
@@ -244,8 +255,8 @@ private:
     double sampleRate = 44100.0;
     double toneLowpassCoeff = 0.0;
     double lowState[2] { 0.0, 0.0 };
-    BiquadCoefficients highCut[2];
-    BiquadState highCutState[2][2];
+    BiquadCoefficients highCut[4];
+    BiquadState highCutState[2][4];
     juce::SmoothedValue<double> threshold, amount, tone, mix;
 };
 
