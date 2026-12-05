@@ -34,6 +34,13 @@ endfunction()
 add_ssl9000_plugin(SSL9000Channel "SSL9000 Channel" S9Ch Source/Channel/PluginProcessor.cpp)
 add_ssl9000_plugin(SSL9000Master "SSL9000 Master" S9Ms Source/Master/PluginProcessor.cpp)
 
+# Side-by-side comparison builds. Unique VST3 identities allow both versions
+# to be installed and loaded in the same DAW session.
+add_ssl9000_plugin(SSL9000CSChannel "SSL9000 CS Channel" S9CC Source/Channel/PluginProcessor.cpp)
+add_ssl9000_plugin(SSL9000CSMaster "SSL9000 CS Master" S9CM Source/Master/PluginProcessor.cpp)
+target_compile_definitions(SSL9000CSChannel PRIVATE SSL9000_CS_BUILD=1)
+target_compile_definitions(SSL9000CSMaster PRIVATE SSL9000_CS_BUILD=1)
+
 # Lightweight DSP/API validation executable. This does not claim alias-reduction
 # performance; it verifies the current DSP baseline and JUCE oversampling path.
 juce_add_console_app(SSL9000DSPTests
