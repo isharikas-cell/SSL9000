@@ -95,6 +95,7 @@ public:
     void setSampleRate(double newSampleRate) noexcept {
         sampleRate = newSampleRate > 1.0 ? newSampleRate : 44100.0;
         updateHighCutCoefficients();
+        resetHighCutState();
         // Shelf pivot only; the dedicated output low-pass below defines the
         // 20 kHz upper bandwidth of this overdrive stage.
         toneLowpassCoeff = std::exp(-2.0 * juce::MathConstants<double>::pi * 500.0 / sampleRate);
