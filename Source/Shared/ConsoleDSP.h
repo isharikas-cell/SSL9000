@@ -89,13 +89,13 @@ public:
         tone.setCurrentAndTargetValue(0.5);
         mix.setCurrentAndTargetValue(0.0);
         lowState[0] = lowState[1] = 0.0;
-        resetHighCutState();
+        resetFilterState();
     }
 
     void setSampleRate(double newSampleRate) noexcept {
         sampleRate = newSampleRate > 1.0 ? newSampleRate : 44100.0;
-        updateHighCutCoefficients();
-        resetHighCutState();
+        updateFilterCoefficients();
+        resetFilterState();
         // Shelf pivot only; the dedicated output low-pass below defines the
         // 20 kHz upper bandwidth of this overdrive stage.
         toneLowpassCoeff = std::exp(-2.0 * juce::MathConstants<double>::pi * 500.0 / sampleRate);
@@ -124,16 +124,10 @@ public:
             const double amountValue = amount.getNextValue();
             const double tonePosition = tone.getNextValue();
             const double wetMix = mix.getNextValue();
-            const double inputL = static_cast<double>(left[i]);
-            const double inputR = static_cast<double>(right[i]);
-
-            // A fully dry setting is a true bypass: preserve every sample bit-for-bit.
-            if (wetMix <= 1.0e-6) {
-                left[i] = static_cast<SampleType>(inputL);
-                right[i] = static_cast<SampleType>(inputR);
-                resetHighCutState();
-                continue;
-            }
+            // Fixed 20 Hz low-cut and 20 kHz high-cut are upstream of both
+            // parallel paths, so they remain active at every Mix setting.
+            const double inputL = processFilters(static_cast<double>(left[i]), 0);
+            const double inputR = processFilters(static_cast<double>(right[i]), 1);
 
             const double drive = 1.0 + amountValue * 18.0;
             const double lowGain = 1.0 - 0.65 * tonePosition;
@@ -149,14 +143,14 @@ public:
             const double tonedL = drivenL + (lowGain - 1.0) * lowState[0];
             const double tonedR = drivenR + (lowGain - 1.0) * lowState[1];
 
-            // A soft knee catches rare shelf-related overshoots without the
-            // derivative discontinuity (and crackle) of a hard sample clamp.
-            const double outputL = smoothLimit(inputL + wetMix * (tonedL - inputL));
-            const double outputR = smoothLimit(inputR + wetMix * (tonedR - inputR));
-            // Apply the 20 kHz bandwidth limit after wet/dry blending so no
-            // signal above the specified cutoff can leave this overdrive stage.
-            left[i] = static_cast<SampleType>(processHighCut(outputL, 0));
-            right[i] = static_cast<SampleType>(processHighCut(outputR, 1));
+            // Equal-power blending reduces the perceived level dip of a linear
+            // crossfade when the driven path has a lower RMS level.
+            const double dryGain = std::cos(wetMix * juce::MathConstants<double>::halfPi);
+            const double wetGain = std::sin(wetMix * juce::MathConstants<double>::halfPi);
+            const double outputL = smoothLimit(dryGain * inputL + wetGain * tonedL);
+            const double outputR = smoothLimit(dryGain * inputR + wetGain * tonedR);
+            left[i] = static_cast<SampleType>(outputL);
+            right[i] = static_cast<SampleType>(outputR);
         }
     }
 
@@ -178,48 +172,62 @@ private:
         double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
     };
 
-    void updateHighCutCoefficients() noexcept {
-        // Four Butterworth sections form a steep eighth-order low-pass.
-        // Keep the passband edge at 20 kHz whenever the host rate can represent it.
-        const double cutoff = juce::jmin(20000.0, sampleRate * 0.49);
-        const double omega = 2.0 * juce::MathConstants<double>::pi * cutoff / sampleRate;
-        const double cosine = std::cos(omega);
-        const double sine = std::sin(omega);
-        constexpr double qValues[4] {
+    void updateFilterCoefficients() noexcept {
+        const double lowCut = juce::jmin(20.0, sampleRate * 0.20);
+        const double highCut = juce::jmin(20000.0, sampleRate * 0.45);
+        constexpr double lowCutQ[2] { 0.541196100146197, 1.306562964876377 };
+        constexpr double highCutQ[4] {
             0.509795579104159, 0.601344886935045,
             0.899976223136416, 2.562915447741506
         };
-        for (int section = 0; section < 4; ++section) {
-            const double alpha = sine / (2.0 * qValues[section]);
+        auto setSection = [](BiquadCoefficients& coeff, double frequency,
+                             double q, bool highPass, double sr) {
+            const double omega = 2.0 * juce::MathConstants<double>::pi * frequency / sr;
+            const double cosine = std::cos(omega);
+            const double sine = std::sin(omega);
+            const double alpha = sine / (2.0 * q);
             const double a0 = 1.0 + alpha;
-            highCut[section].b0 = ((1.0 - cosine) * 0.5) / a0;
-            highCut[section].b1 = (1.0 - cosine) / a0;
-            highCut[section].b2 = highCut[section].b0;
-            highCut[section].a1 = (-2.0 * cosine) / a0;
-            highCut[section].a2 = (1.0 - alpha) / a0;
-        }
+            const double edge = highPass ? (1.0 + cosine) * 0.5
+                                          : (1.0 - cosine) * 0.5;
+            coeff.b0 = edge / a0;
+            coeff.b1 = (highPass ? -(1.0 + cosine) : (1.0 - cosine)) / a0;
+            coeff.b2 = coeff.b0;
+            coeff.a1 = (-2.0 * cosine) / a0;
+            coeff.a2 = (1.0 - alpha) / a0;
+        };
+        for (int i = 0; i < 2; ++i)
+            setSection(lowCutSections[i], lowCut, lowCutQ[i], true, sampleRate);
+        for (int i = 0; i < 4; ++i)
+            setSection(highCutSections[i], highCut, highCutQ[i], false, sampleRate);
     }
 
-    void resetHighCutState() noexcept {
+    void resetFilterState() noexcept {
+        for (auto& channel : lowCutState)
+            for (auto& section : channel)
+                section = {};
         for (auto& channel : highCutState)
             for (auto& section : channel)
                 section = {};
     }
 
-    double processHighCut(double input, int channel) noexcept {
+    static double processSection(double input, BiquadState& state,
+                                 const BiquadCoefficients& coeff) noexcept {
+        const double output = coeff.b0 * input
+            + coeff.b1 * state.x1 + coeff.b2 * state.x2
+            - coeff.a1 * state.y1 - coeff.a2 * state.y2;
+        state.x2 = state.x1;
+        state.x1 = input;
+        state.y2 = state.y1;
+        state.y1 = output;
+        return output;
+    }
+
+    double processFilters(double input, int channel) noexcept {
         double output = input;
-        for (int section = 0; section < 4; ++section) {
-            auto& state = highCutState[channel][section];
-            const auto& coeff = highCut[section];
-            const double filtered = coeff.b0 * output
-                + coeff.b1 * state.x1 + coeff.b2 * state.x2
-                - coeff.a1 * state.y1 - coeff.a2 * state.y2;
-            state.x2 = state.x1;
-            state.x1 = output;
-            state.y2 = state.y1;
-            state.y1 = filtered;
-            output = filtered;
-        }
+        for (int i = 0; i < 2; ++i)
+            output = processSection(output, lowCutState[channel][i], lowCutSections[i]);
+        for (int i = 0; i < 4; ++i)
+            output = processSection(output, highCutState[channel][i], highCutSections[i]);
         return output;
     }
 
@@ -255,8 +263,8 @@ private:
     double sampleRate = 44100.0;
     double toneLowpassCoeff = 0.0;
     double lowState[2] { 0.0, 0.0 };
-    BiquadCoefficients highCut[4];
-    BiquadState highCutState[2][4];
+    BiquadCoefficients lowCutSections[2], highCutSections[4];
+    BiquadState lowCutState[2][2], highCutState[2][4];
     juce::SmoothedValue<double> threshold, amount, tone, mix;
 };
 
