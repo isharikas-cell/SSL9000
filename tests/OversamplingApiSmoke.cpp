@@ -97,17 +97,19 @@ void testSD1Overdrive()
             dry.setSample(0, i, value);
             dry.setSample(1, i, static_cast<Sample>(-0.7 * value));
         }
-        juce::AudioBuffer<Sample> original(2, 512);
+        juce::AudioBuffer<Sample> reference(2, 512);
         for (int ch = 0; ch < 2; ++ch)
             for (int i = 0; i < dry.getNumSamples(); ++i)
-                original.setSample(ch, i, dry.getSample(ch, i));
-        ssl9000::SD1Overdrive dsp;
-        dsp.prepare(48000.0);
-        dsp.process(dry, -12.0, 100.0, 100.0, 0.0);
+                reference.setSample(ch, i, dry.getSample(ch, i));
+        ssl9000::SD1Overdrive dryDsp, drivenDsp;
+        dryDsp.prepare(48000.0);
+        drivenDsp.prepare(48000.0);
+        dryDsp.process(reference, -12.0, 0.0, 100.0, 0.0);
+        drivenDsp.process(dry, -12.0, 100.0, 100.0, 0.0);
         for (int ch = 0; ch < 2; ++ch)
             for (int i = 0; i < dry.getNumSamples(); ++i)
-                expect(dry.getSample(ch, i) == original.getSample(ch, i),
-                    "distortion mix at zero must preserve the dry signal");
+                expect(dry.getSample(ch, i) == reference.getSample(ch, i),
+                    "Mix at zero must bypass overdrive while fixed filters stay active");
     }
 
     {
@@ -139,6 +141,35 @@ void testSD1Overdrive()
 }
 
 template <typename Sample>
+void testSD1LowCutBelow20()
+{
+    constexpr int samples = 16384;
+    constexpr double sampleRate = 96000.0;
+    constexpr double frequency = 10.0;
+    juce::AudioBuffer<Sample> signal(2, samples);
+    for (int i = 0; i < samples; ++i) {
+        const auto value = static_cast<Sample>(0.2 * std::sin(
+            2.0 * juce::MathConstants<double>::pi * frequency * i / sampleRate));
+        signal.setSample(0, i, value);
+        signal.setSample(1, i, value);
+    }
+    ssl9000::SD1Overdrive dsp;
+    dsp.prepare(sampleRate);
+    dsp.process(signal, -12.0, 0.0, 50.0, 0.0);
+    double inputEnergy = 0.0, outputEnergy = 0.0;
+    for (int i = samples / 2; i < samples; ++i) {
+        const double input = 0.2 * std::sin(
+            2.0 * juce::MathConstants<double>::pi * frequency * i / sampleRate);
+        const double output = static_cast<double>(signal.getSample(0, i));
+        inputEnergy += input * input;
+        outputEnergy += output * output;
+    }
+    const double ratio = std::sqrt(outputEnergy / inputEnergy);
+    expect(ratio < 0.25,
+        "SD-1 fixed low-cut must attenuate frequencies below 20 Hz");
+}
+
+template <typename Sample>
 void testSD1HighCutAbove20k()
 {
     constexpr int samples = 8192;
@@ -154,8 +185,8 @@ void testSD1HighCutAbove20k()
 
     ssl9000::SD1Overdrive dsp;
     dsp.prepare(sampleRate);
-    // Verify the dedicated 20 kHz output low-pass attenuates content above its passband.
-    dsp.process(signal, -12.0, 0.0, 100.0, 100.0);
+    // Verify the fixed 20 kHz high-cut remains active at fully dry Mix.
+    dsp.process(signal, -12.0, 0.0, 100.0, 0.0);
 
     double inputEnergy = 0.0, outputEnergy = 0.0;
     for (int i = samples / 2; i < samples; ++i) {
@@ -176,6 +207,8 @@ int main()
     testBaselineDSP<double>();
     testSD1Overdrive<float>();
     testSD1Overdrive<double>();
+    testSD1LowCutBelow20<float>();
+    testSD1LowCutBelow20<double>();
     testSD1HighCutAbove20k<float>();
     testSD1HighCutAbove20k<double>();
     testOversamplingApi<float>(1);  // 2x
