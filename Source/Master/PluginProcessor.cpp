@@ -214,12 +214,12 @@ public:
             g.drawText("SSL9000 MASTER", 38, 17, 430, 30, juce::Justification::centredLeft);
             g.setColour(juce::Colour(0xffaeb8bb));
             g.setFont(juce::Font(10.5f, juce::Font::bold));
-            g.drawText("SOLID STATE LOGIC  •  9000 SERIES", 40, 50, 430, 16, juce::Justification::centredLeft);
+            g.drawText("SOLID STATE LOGIC  |  9000 SERIES", 40, 50, 430, 16, juce::Justification::centredLeft);
             g.setColour(juce::Colour(0xffd5b66b));
             g.drawText("STEREO", getWidth() - 115, 24, 78, 20, juce::Justification::centredRight);
             g.setColour(juce::Colour(0xff7f8a90));
             g.setFont(juce::Font(9.5f));
-            g.drawText("STEREO BUS PROCESSING  •  ANALOG-INSPIRED SIGNAL PATH", 22, 94, getWidth() - 44, 18, juce::Justification::centredLeft);
+            g.drawText("STEREO BUS PROCESSING  |  ANALOG-INSPIRED SIGNAL PATH", 22, 94, getWidth() - 44, 18, juce::Justification::centredLeft);
 
             auto drawPanel = [&g](juce::Rectangle<int> r, const juce::String& heading, juce::Colour accent) {
                 g.setColour(juce::Colour(0xff242b30));
@@ -243,7 +243,7 @@ public:
             g.setColour(juce::Colour(0xff7f8a90));
             g.setFont(juce::Font(9.0f));
             g.drawText("OVERSAMPLING", 22, 442, 120, 16, juce::Justification::centredLeft);
-            g.drawText("INTERNAL DSP  •  DOUBLE PRECISION", 560, 455, 338, 16,
+            g.drawText("INTERNAL DSP  |  DOUBLE PRECISION", 560, 455, 338, 16,
                        juce::Justification::centredRight);
             g.setColour(juce::Colour(0xff394248));
             g.drawHorizontalLine(435, 20.0f, static_cast<float>(getWidth() - 20));
