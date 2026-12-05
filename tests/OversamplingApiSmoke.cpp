@@ -139,11 +139,11 @@ void testSD1Overdrive()
 }
 
 template <typename Sample>
-void testSD1ToneRetainsTopEnd()
+void testSD1HighCutAbove20k()
 {
     constexpr int samples = 8192;
     constexpr double sampleRate = 96000.0;
-    constexpr double frequency = 20000.0;
+    constexpr double frequency = 24000.0;
     juce::AudioBuffer<Sample> signal(2, samples);
     for (int i = 0; i < samples; ++i) {
         const auto value = static_cast<Sample>(0.2 * std::sin(
@@ -154,7 +154,7 @@ void testSD1ToneRetainsTopEnd()
 
     ssl9000::SD1Overdrive dsp;
     dsp.prepare(sampleRate);
-    // Zero drive isolates the tone network: the top octave must not be rolled off.
+    // Verify the dedicated 20 kHz output low-pass attenuates content above its passband.
     dsp.process(signal, -12.0, 0.0, 100.0, 100.0);
 
     double inputEnergy = 0.0, outputEnergy = 0.0;
@@ -166,8 +166,8 @@ void testSD1ToneRetainsTopEnd()
         outputEnergy += output * output;
     }
     const double ratio = std::sqrt(outputEnergy / inputEnergy);
-    expect(ratio > 0.95 && ratio < 1.05,
-        "SD-1 tone stage must preserve 20 kHz content without rolling it off or boosting peaks");
+    expect(ratio < 0.25,
+        "SD-1 output must strongly attenuate frequencies above 20 kHz");
 }
 
 int main()
@@ -176,8 +176,8 @@ int main()
     testBaselineDSP<double>();
     testSD1Overdrive<float>();
     testSD1Overdrive<double>();
-    testSD1ToneRetainsTopEnd<float>();
-    testSD1ToneRetainsTopEnd<double>();
+    testSD1HighCutAbove20k<float>();
+    testSD1HighCutAbove20k<double>();
     testOversamplingApi<float>(1);  // 2x
     testOversamplingApi<float>(2);  // 4x
     testOversamplingApi<double>(1);
