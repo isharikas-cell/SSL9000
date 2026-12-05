@@ -15,7 +15,7 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout() {
         juce::AudioProcessorValueTreeState::ParameterLayout p;
         p.add(std::make_unique<juce::AudioParameterFloat>(
-            "drive", "Saturation", juce::NormalisableRange<float>(0.0f, 18.0f, 0.01f), 0.0f));
+            "drive", "Harmonics", juce::NormalisableRange<float>(0.0f, 18.0f, 0.01f), 0.0f));
         p.add(std::make_unique<juce::AudioParameterFloat>(
             "width", "Stereo Width", juce::NormalisableRange<float>(0.0f, 2.0f, 0.001f), 1.0f));
         p.add(std::make_unique<juce::AudioParameterFloat>(
@@ -181,7 +181,7 @@ public:
             setLookAndFeel(&consoleLookAndFeel);
             setSize(920, 500);
 
-            addControl(drive, driveAttachment, driveLabel, "SATURATION", "drive");
+            addControl(drive, driveAttachment, driveLabel, "HARMONICS", "drive");
             addControl(width, widthAttachment, widthLabel, "STEREO WIDTH", "width");
             addControl(distThreshold, distThresholdAttachment, distThresholdLabel, "THRESHOLD", "dist_threshold");
             addControl(distAmount, distAmountAttachment, distAmountLabel, "OVERDRIVE", "dist_amount");
@@ -238,7 +238,7 @@ public:
             };
 
             drawPanel({ 20, 120, 276, 300 }, "INPUT / WIDTH", juce::Colour(0xffd5b66b));
-            drawPanel({ 310, 120, 590, 300 }, "SD-1 INSPIRED OVERDRIVE", juce::Colour(0xff6fa7a1));
+            drawPanel({ 310, 120, 590, 300 }, "OVERDRIVE", juce::Colour(0xff6fa7a1));
 
             g.setColour(juce::Colour(0xff7f8a90));
             g.setFont(juce::Font(9.0f));
